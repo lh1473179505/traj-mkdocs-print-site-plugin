@@ -87,6 +87,54 @@ def test_fix_href_links():
     assert result == html
 
 
+def test_fix_href_links_escaped_ampersand():
+    """
+    HTML-escaped ampersands in query strings must remain escaped after rewriting.
+
+    Regression test: fix_href_links used to unescape '&amp;' to bare '&' and
+    write it back into the href attribute, producing invalid HTML.
+    """
+    # Internal page link with query params containing &amp; and a fragment.
+    # Note: the current code does not parse query strings separately from the
+    # path, so they become part of the page-key. The important property is
+    # that &amp; is preserved (not downgraded to bare '&').
+    html = '<a href="guide/?a=1&amp;b=2#part">link</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert "&amp;" in result
+    assert "&b=" not in result  # bare '&' must not appear
+    assert result.count("&amp;") == 1
+
+    # Internal page link with query params but no fragment
+    html = '<a href="page/?x=10&amp;y=20">link</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert "&amp;" in result
+    assert "&y=" not in result  # bare '&' must not appear
+
+    # Multiple escaped ampersands
+    html = '<a href="ref/?a=1&amp;b=2&amp;c=3#frag">link</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert result.count("&amp;") == 2
+    assert "&b=" not in result
+    assert "&c=" not in result
+
+    # With class attribute preserved
+    html = '<a class="nav" href="guide/?a=1&amp;b=2#part">link</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert 'class="nav"' in result
+    assert "&amp;" in result
+    assert "&b=" not in result
+
+    # External links with &amp; must stay untouched (not unescaped)
+    html = '<a href="https://example.com/?a=1&amp;b=2">ext</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert result == html
+
+    # Page-local anchor stays valid HTML (& remains escaped)
+    html = '<a href="#section">link</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert result == '<a href="#this_page-section">link</a>'
+
+
 def test_update_anchor_ids_noupdate():
     """
     Test.

@@ -123,6 +123,11 @@ def fix_href_links(page_html, page_key, page_url, directory_urls=False):
             if len(url_paths) == 2:
                 url += "-" + url_paths[1]
 
+        # Re-escape the URL so it is safe inside the double-quoted href attribute.
+        # html.unescape() was called earlier for processing; we must undo it here
+        # to avoid writing bare '&' (or other unescaped chars) back into HTML.
+        url = html.escape(url, quote=True)
+
         # Insert back any HTML between '<a' and 'href=', like "class='id'"
         other_html = m.group(1)
         if other_html is None:
