@@ -26,6 +26,9 @@ import shutil
 import logging
 from click.testing import CliRunner
 from mkdocs.__main__ import build_command
+from mkdocs.exceptions import PluginError
+
+from mkdocs_print_site_plugin.plugin import PrintSitePlugin
 
 
 def setup_clean_mkdocs_folder(mkdocs_yml_path, output_path):
@@ -330,3 +333,176 @@ def test_basic_build99(tmp_path):
     )
     assert text_in_page(prj_path, "print_page/index.html", '<h1 id="a-a">A')
     assert text_in_page(prj_path, "print_page/index.html", '<h1 id="z-z">Z')
+
+
+# ---------------------------------------------------------------------------
+# Unit tests for the 404.html context fallback logic
+# ---------------------------------------------------------------------------
+
+def _make_plugin(extra_css=None, extra_javascript=None, use_directory_urls=True):
+    """Build a minimally-initialised PrintSitePlugin for unit testing."""
+    from unittest.mock import MagicMock
+
+    plugin = PrintSitePlugin()
+    plugin.config = {"enabled": True}
+    plugin.context = {}
+    plugin._fallback_context = {}
+
+    # Minimal mock for the print page / file pair
+    plugin.print_page = MagicMock()
+    plugin.print_page.file = MagicMock()
+    plugin.print_page.file.url = "print_page/index.html"
+
+    config = {
+        "extra_css": extra_css or [],
+        "extra_javascript": extra_javascript or [],
+        "use_directory_urls": use_directory_urls,
+    }
+    return plugin, config
+
+
+def test_fallback_context_saved_from_normal_page():
+    """
+    When a non-404 template context is seen and no 404.html context
+    has been captured, the plugin should store it as a fallback.
+    """
+    plugin, config = _make_plugin()
+
+    context = {"page": "normal_page_context", "nav": "some_nav"}
+    plugin.on_template_context(
+        context.copy(), template_name="main.html", config=config
+    )
+
+    assert plugin._fallback_context.get("page") == "normal_page_context"
+    # self.context should still be empty (no 404 seen yet)
+    assert len(plugin.context) == 0
+
+
+def test_404_context_takes_priority_over_fallback():
+    """
+    If a normal-page context is captured first and then 404.html arrives,
+    the 404.html context must be used by on_post_build (self.context),
+    while the fallback is also retained.
+    """
+    plugin, config = _make_plugin()
+
+    # Normal page first
+    plugin.on_template_context(
+        {"page": "normal", "source": "normal"},
+        template_name="main.html",
+        config=config,
+    )
+    # Then 404.html
+    plugin.on_template_context(
+        {"page": "404", "source": "404"},
+        template_name="404.html",
+        config=config,
+    )
+
+    # 404 wins
+    assert plugin.context.get("source") == "404"
+    # Fallback still remembers the normal page
+    assert plugin._fallback_context.get("source") == "normal"
+
+
+def test_fallback_only_stores_first_normal_context():
+    """
+    Only the *first* normal-page context should be stored as the fallback;
+    subsequent templates (e.g. sitemap.xml) must not overwrite it.
+    """
+    plugin, config = _make_plugin()
+
+    plugin.on_template_context(
+        {"source": "first"}, template_name="main.html", config=config
+    )
+    plugin.on_template_context(
+        {"source": "second"}, template_name="sitemap.xml", config=config
+    )
+
+    assert plugin._fallback_context.get("source") == "first"
+
+
+def test_plugin_error_when_no_context_at_all():
+    """
+    When neither 404.html nor any other template provides a context,
+    on_post_build must still raise PluginError.
+    """
+    from unittest.mock import MagicMock, patch
+
+    plugin, config = _make_plugin()
+    config["site_dir"] = "/tmp/fake_site_dir"
+
+    # Theme mock (needed if we reach rendering, which we should not)
+    config["theme"] = MagicMock()
+
+    plugin.context = {}
+    plugin._fallback_context = {}
+
+    with patch(
+        "mkdocs_print_site_plugin.plugin.get_theme_name", return_value="test_theme"
+    ):
+        try:
+            plugin.on_post_build(config)
+            assert False, "Expected PluginError was not raised"
+        except PluginError:
+            pass  # expected
+
+
+def test_fallback_context_used_when_no_404():
+    """
+    When no 404.html context is captured but a fallback exists,
+    on_post_build should adopt the fallback instead of raising.
+    """
+    from unittest.mock import MagicMock, patch
+
+    plugin, config = _make_plugin()
+    config["site_dir"] = "/tmp/fake_site_dir"
+
+    # Provide a fallback context
+    plugin._fallback_context = {"page": "fallback", "source": "main_page"}
+    plugin.context = {}  # no 404.html seen
+
+    # Mock enough of the downstream rendering so on_post_build can proceed
+    # past the context check.  We only care that self.context gets filled
+    # from the fallback and does NOT raise PluginError.
+    config["theme"] = MagicMock()
+    env_mock = MagicMock()
+    template_mock = MagicMock()
+    template_mock.render.return_value = "<html><head></head><body></body></html>"
+    env_mock.get_template.return_value = template_mock
+    config["theme"].get_env.return_value = env_mock
+
+    plugin.print_page = MagicMock()
+    plugin.print_page.file = MagicMock()
+    plugin.print_page.file.abs_dest_path = "/tmp/fake_site_dir/print_page/index.html"
+    plugin.renderer = MagicMock()
+    plugin.renderer.write_combined.return_value = ("<p>content</p>", [])
+    plugin.enum_css_files = []
+
+    with patch("mkdocs_print_site_plugin.plugin.copy_file"), \
+         patch("mkdocs_print_site_plugin.plugin.write_file"):
+        plugin.on_post_build(config)
+
+    # After on_post_build, self.context should be the fallback
+    assert plugin.context.get("source") == "main_page"
+
+
+def test_fallback_context_normalizes_extra_css_and_js():
+    """
+    The fallback path must normalise extra_css / extra_javascript to
+    paths relative to the print page, exactly like the 404.html path.
+    """
+    plugin, config = _make_plugin(
+        extra_css=["css/custom.css"],
+        extra_javascript=["js/custom.js"],
+    )
+
+    context = {"page": "normal"}
+    plugin.on_template_context(
+        context.copy(), template_name="main.html", config=config
+    )
+
+    # With use_directory_urls=True and print_page at print_page/index.html,
+    # the relative URL from the print page to a root-level asset is '../...'
+    assert plugin._fallback_context["extra_css"] == ["../css/custom.css"]
+    assert plugin._fallback_context["extra_javascript"] == ["../js/custom.js"]

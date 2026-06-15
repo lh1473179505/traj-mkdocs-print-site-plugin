@@ -171,6 +171,9 @@ class PrintSitePlugin(BasePlugin):
         # to see if context has been extracted from
         # template context
         self.context = {}
+        # Fallback context captured from a regular (non-404) page template.
+        # Used when the theme does not render a 404.html page.
+        self._fallback_context = {}
 
         return config
 
@@ -265,6 +268,23 @@ class PrintSitePlugin(BasePlugin):
                 self.context["extra_javascript"] = [
                     get_relative_url(str(f), self.print_page.file.url) for f in config.get("extra_javascript")
                 ]
+        else:
+            # Save a fallback context from the first regular page template we
+            # encounter.  This is used when the theme does not render a
+            # 404.html page at all.  Only store it once so we keep the context
+            # from a real content page rather than, say, sitemap.xml.
+            if not self._fallback_context:
+                self._fallback_context = context
+                if config.get("extra_css"):
+                    self._fallback_context["extra_css"] = [
+                        get_relative_url(f, self.print_page.file.url)
+                        for f in config.get("extra_css")
+                    ]
+                if config.get("extra_javascript"):
+                    self._fallback_context["extra_javascript"] = [
+                        get_relative_url(str(f), self.print_page.file.url)
+                        for f in config.get("extra_javascript")
+                    ]
 
     def on_post_build(self, config, **kwargs):
         """
@@ -276,10 +296,15 @@ class PrintSitePlugin(BasePlugin):
             return
 
         if len(self.context) == 0:
-            msg = "Could not find a template context.\n"
-            msg += "Report an issue at https://github.com/timvink/mkdocs-print-site-plugin\n"
-            msg += f"And mention the template you're using: {get_theme_name(config)}"
-            raise PluginError(msg)
+            # No 404.html context was captured.  Fall back to a regular page
+            # context if one was collected during the build.
+            if len(self._fallback_context) > 0:
+                self.context = self._fallback_context
+            else:
+                msg = "Could not find a template context.\n"
+                msg += "Report an issue at https://github.com/timvink/mkdocs-print-site-plugin\n"
+                msg += f"And mention the template you're using: {get_theme_name(config)}"
+                raise PluginError(msg)
 
         # Add print-site.js
         js_output_base_path = os.path.join(config["site_dir"], "js")
