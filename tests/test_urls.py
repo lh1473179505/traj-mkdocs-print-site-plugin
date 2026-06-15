@@ -4,6 +4,7 @@ from mkdocs_print_site_plugin.urls import (
     fix_href_links,
     update_anchor_ids,
     fix_image_src,
+    fix_tabbed_content,
     get_page_key,
     is_external,
     is_attachment,
@@ -175,3 +176,33 @@ def test_fix_image_src():
 
     result = '<img src="../../appendix/table.png">'
     assert fix_image_src(html, "this_page", True) == result
+
+
+def test_fix_tabbed_content_first_time():
+    """
+    Test that fix_tabbed_content correctly prefixes tabbed content on first call.
+    """
+    html = '<input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio">\n<label for="__tabbed_1_1">C</label>'
+    expected = '<input checked="checked" id="page1-__tabbed_1_1" name="page1-__tabbed_1" type="radio">\n<label for="page1-__tabbed_1_1">C</label>'
+    assert fix_tabbed_content(html, "page1") == expected
+
+
+def test_fix_tabbed_content_idempotent():
+    """
+    Test that calling fix_tabbed_content twice with the same page_key does not
+    double-prefix the values.
+    """
+    html = '<input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio">\n<label for="__tabbed_1_1">C</label>'
+    first_pass = fix_tabbed_content(html, "page1")
+    second_pass = fix_tabbed_content(first_pass, "page1")
+    assert first_pass == second_pass
+    assert "page1-page1-" not in second_pass
+
+
+def test_fix_tabbed_content_ignores_unrelated():
+    """
+    Test that fix_tabbed_content does not modify unrelated inputs or labels.
+    """
+    html = '<input type="text" id="username" name="username">\n<label for="email">Email</label>'
+    result = fix_tabbed_content(html, "page1")
+    assert result == html

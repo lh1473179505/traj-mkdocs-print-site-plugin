@@ -183,14 +183,48 @@ def fix_tabbed_content(page_html, page_key):
     <input checked="checked" id="{page_key}__tabbed_1_1" name="{page_key}__tabbed_1" type="radio">
     <label for="{page_key}__tabbed_1_1">C</label>
     """
-    regex = re.compile(r"(\<input.*?name=\")([^\"]*?)(\".*?\>)", re.I)
-    page_html = re.sub(regex, rf"\g<1>{page_key}-\g<2>\g<3>", page_html)
+    # Only match Material tabbed content inputs (name/id starts with "__tabbed_")
+    # and skip those already prefixed with the page_key to ensure idempotency.
+    prefix = re.escape(page_key) + "-"
 
-    regex = re.compile(r"(\<input.*?id=\")([^\"]*?)(\".*?\>)", re.I)
-    page_html = re.sub(regex, rf"\g<1>{page_key}-\g<2>\g<3>", page_html)
+    # Fix input name — only __tabbed_* names not already prefixed
+    def _fix_input_name(m):
+        pre, name, post = m.group(1), m.group(2), m.group(3)
+        if not name.startswith("__tabbed_") or name.startswith(prefix):
+            return m.group(0)
+        return f"{pre}{page_key}-{name}{post}"
 
-    regex = re.compile(r"(\<label.*?for=\")([^\"]*?)(\".*?\>)", re.I)
-    page_html = re.sub(regex, rf"\g<1>{page_key}-\g<2>\g<3>", page_html)
+    page_html = re.sub(
+        re.compile(r'(\<input[^>]*?\bname=")(.*?)("[^>]*?\>)', re.I),
+        _fix_input_name,
+        page_html,
+    )
+
+    # Fix input id — only __tabbed_* ids not already prefixed
+    def _fix_input_id(m):
+        pre, idval, post = m.group(1), m.group(2), m.group(3)
+        if not idval.startswith("__tabbed_") or idval.startswith(prefix):
+            return m.group(0)
+        return f"{pre}{page_key}-{idval}{post}"
+
+    page_html = re.sub(
+        re.compile(r'(\<input[^>]*?\bid=")(.*?)("[^>]*?\>)', re.I),
+        _fix_input_id,
+        page_html,
+    )
+
+    # Fix label for — only __tabbed_* values not already prefixed
+    def _fix_label_for(m):
+        pre, forval, post = m.group(1), m.group(2), m.group(3)
+        if not forval.startswith("__tabbed_") or forval.startswith(prefix):
+            return m.group(0)
+        return f"{pre}{page_key}-{forval}{post}"
+
+    page_html = re.sub(
+        re.compile(r'(\<label[^>]*?\bfor=")(.*?)("[^>]*?\>)', re.I),
+        _fix_label_for,
+        page_html,
+    )
 
     return page_html
 
