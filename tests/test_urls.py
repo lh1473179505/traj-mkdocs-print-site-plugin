@@ -87,6 +87,40 @@ def test_fix_href_links():
     assert result == html
 
 
+def test_fix_href_links_escaped_ampersand():
+    """
+    Test that HTML-escaped ampersands in href values remain escaped after rewriting.
+    """
+    # Internal page link with query params and fragment:
+    # ampersands must stay escaped, fragment still converts to print-page anchor
+    html = '<a href="guide/?a=1&amp;b=2#part">link</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert "&amp;" in result, "Escaped ampersand must be preserved in output"
+    assert 'href="#' in result, "Internal link must be converted to anchor"
+    assert result.endswith('-part">link</a>'), "Fragment must be preserved"
+
+    # Anchor-only link with escaped ampersand in fragment
+    html = '<a href="#sec&amp;tion">link</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert result == '<a href="#this_page-sec&amp;tion">link</a>'
+
+    # Internal link with class attribute, query params and fragment
+    html = '<a class="md-link" href="guide/?x=1&amp;y=2#section">link</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert "&amp;" in result
+    assert result.endswith('-section">link</a>')
+
+    # External link with escaped ampersand stays untouched
+    html = '<a href="https://example.com/?a=1&amp;b=2">link</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert result == '<a href="https://example.com/?a=1&amp;b=2">link</a>'
+
+    # mailto link stays untouched
+    html = '<a href="mailto:user@example.com">link</a>'
+    result = fix_href_links(html, "this_page", "/")
+    assert result == '<a href="mailto:user@example.com">link</a>'
+
+
 def test_update_anchor_ids_noupdate():
     """
     Test.
