@@ -171,6 +171,7 @@ class PrintSitePlugin(BasePlugin):
         # to see if context has been extracted from
         # template context
         self.context = {}
+        self._fallback_context = {}
 
         return config
 
@@ -232,6 +233,19 @@ class PrintSitePlugin(BasePlugin):
         # This can be used to customize a theme and add a print button to each page
         page.url_to_print_page = self.print_file.url_relative_to(page.file)
 
+        # Save a fallback context from a regular page.
+        # This is used when the theme does not render a 404.html template.
+        if not self._fallback_context:
+            self._fallback_context = dict(context)
+            if config.get("extra_css"):
+                self._fallback_context["extra_css"] = [
+                    get_relative_url(f, self.print_page.file.url) for f in config.get("extra_css")
+                ]
+            if config.get("extra_javascript"):
+                self._fallback_context["extra_javascript"] = [
+                    get_relative_url(str(f), self.print_page.file.url) for f in config.get("extra_javascript")
+                ]
+
     def on_template_context(self, context, template_name, config, **kwargs):
         """
         The template_context event is called immediately after the context is created
@@ -275,11 +289,15 @@ class PrintSitePlugin(BasePlugin):
         if not self.config.get("enabled"):
             return
 
+        # Prefer the 404.html template context; fall back to a regular page context
         if len(self.context) == 0:
-            msg = "Could not find a template context.\n"
-            msg += "Report an issue at https://github.com/timvink/mkdocs-print-site-plugin\n"
-            msg += f"And mention the template you're using: {get_theme_name(config)}"
-            raise PluginError(msg)
+            if len(self._fallback_context) > 0:
+                self.context = self._fallback_context
+            else:
+                msg = "Could not find a template context.\n"
+                msg += "Report an issue at https://github.com/timvink/mkdocs-print-site-plugin\n"
+                msg += f"And mention the template you're using: {get_theme_name(config)}"
+                raise PluginError(msg)
 
         # Add print-site.js
         js_output_base_path = os.path.join(config["site_dir"], "js")
