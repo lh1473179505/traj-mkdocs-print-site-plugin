@@ -330,3 +330,119 @@ def test_basic_build99(tmp_path):
     )
     assert text_in_page(prj_path, "print_page/index.html", '<h1 id="a-a">A')
     assert text_in_page(prj_path, "print_page/index.html", '<h1 id="z-z">Z')
+
+
+# Unit tests for template context fallback logic ####
+import pytest
+from unittest.mock import MagicMock, patch
+from mkdocs.exceptions import PluginError
+from mkdocs_print_site_plugin.plugin import PrintSitePlugin
+
+
+def _make_plugin():
+    """Create a plugin instance with minimal state for context fallback tests."""
+    plugin = PrintSitePlugin()
+    plugin.config = {"enabled": True}
+    plugin.print_page = MagicMock()
+    plugin.print_page.file.url = "print_page/index.html"
+    plugin.print_file = MagicMock()
+    plugin.context = {}
+    plugin._fallback_context = {}
+    return plugin
+
+
+def test_page_context_saves_fallback():
+    """Non-404 page context is saved as fallback with normalized paths."""
+    plugin = _make_plugin()
+    page = MagicMock()
+    config = {"extra_css": ["css/style.css"], "extra_javascript": ["js/app.js"]}
+    context = {"page": page, "nav": MagicMock(), "extra_css": ["css/style.css"]}
+
+    plugin.on_page_context(context, page, config, nav=MagicMock())
+
+    # Fallback should be populated
+    assert len(plugin._fallback_context) > 0
+    # Paths should be normalized (relative to print_page url)
+    assert plugin._fallback_context["extra_css"] != ["css/style.css"]
+    assert plugin._fallback_context["extra_javascript"] != ["js/app.js"]
+    # Primary context should still be empty (no 404 seen)
+    assert len(plugin.context) == 0
+
+
+def test_fallback_saved_only_once():
+    """Only the first page context is saved as fallback."""
+    plugin = _make_plugin()
+    config = {"extra_css": ["css/a.css"], "extra_javascript": []}
+
+    page1 = MagicMock()
+    context1 = {"page": page1, "source": "first"}
+    plugin.on_page_context(context1, page1, config, nav=MagicMock())
+
+    page2 = MagicMock()
+    context2 = {"page": page2, "source": "second"}
+    plugin.on_page_context(context2, page2, config, nav=MagicMock())
+
+    # Should still be the first page's context
+    assert plugin._fallback_context.get("source") == "first"
+
+
+def test_404_context_takes_priority():
+    """404.html template context overrides fallback as the primary context."""
+    plugin = _make_plugin()
+    config = {"extra_css": ["css/style.css"], "extra_javascript": ["js/app.js"]}
+
+    # First, a regular page saves fallback
+    page = MagicMock()
+    page_context = {"page": page, "source": "page"}
+    plugin.on_page_context(page_context, page, config, nav=MagicMock())
+    assert plugin._fallback_context.get("source") == "page"
+
+    # Then, 404.html template context arrives
+    context_404 = {"source": "404"}
+    plugin.on_template_context(context_404, "404.html", config)
+
+    # Primary context should be the 404 one
+    assert plugin.context.get("source") == "404"
+    # Fallback is still there but won't be used
+    assert plugin._fallback_context.get("source") == "page"
+
+
+def test_fallback_used_when_no_404():
+    """on_post_build uses fallback context instead of raising PluginError."""
+    plugin = _make_plugin()
+    config = {"extra_css": ["css/style.css"], "extra_javascript": ["js/app.js"]}
+
+    # Save fallback from a page context
+    page = MagicMock()
+    page_context = {"page": page, "nav": MagicMock()}
+    plugin.on_page_context(page_context, page, config, nav=MagicMock())
+
+    # No 404.html was rendered, so self.context is still empty
+    assert len(plugin.context) == 0
+    assert len(plugin._fallback_context) > 0
+
+    # on_post_build should NOT raise PluginError.
+    # It will fail later (missing renderer etc.) but not with PluginError.
+    mock_config = MagicMock()
+    mock_config.get = lambda k, default=None: {"theme": MagicMock(), "site_dir": "/tmp/site", "use_directory_urls": True, "plugins": {}}.get(k, default)
+    mock_config.__getitem__ = lambda self_cfg, k: {"theme": MagicMock(), "site_dir": "/tmp/site", "use_directory_urls": True, "plugins": {}}[k]
+
+    try:
+        plugin.on_post_build(mock_config)
+    except PluginError:
+        pytest.fail("PluginError should not be raised when fallback context is available")
+    except Exception:
+        # Other errors (missing renderer, template, etc.) are expected
+        pass
+
+
+def test_no_context_raises_plugin_error():
+    """PluginError is raised only when no context at all is captured."""
+    plugin = _make_plugin()
+
+    # Neither context nor fallback set
+    mock_config = MagicMock()
+    mock_config.get = lambda k, default=None: {"theme": MagicMock(name="mkdocs", dirs=[])}.get(k, default)
+
+    with pytest.raises(PluginError):
+        plugin.on_post_build(mock_config)
