@@ -139,6 +139,75 @@ def test_update_anchor_ids(html_element):
     assert update_anchor_ids(html, "this_page") == result
 
 
+@pytest.mark.parametrize("structural_tag", ["div", "section", "span", "nav", "main", "article"])
+def test_update_anchor_ids_preserves_structural_ids(structural_tag):
+    """
+    Structural elements (div, section, etc.) must NOT have their IDs rewritten,
+    even when they appear near heading-like elements with IDs.
+    """
+    html = '<%s id="content">some text</%s>' % (structural_tag, structural_tag)
+    assert update_anchor_ids(html, "page-key") == html
+
+    # Structural element with ID adjacent to a heading with ID
+    html = (
+        '<%(tag)s id="outer"><h2 id="inner-heading">Title</h2></%(tag)s>'
+        % {"tag": structural_tag}
+    )
+    expected = (
+        '<%(tag)s id="outer"><h2 id="page-key-inner-heading">Title</h2></%(tag)s>'
+        % {"tag": structural_tag}
+    )
+    assert update_anchor_ids(html, "page-key") == expected
+
+
+def test_update_anchor_ids_div_content_not_rewritten():
+    """
+    Regression: <div id='content'> must never be prefixed, as theme JS/CSS
+    selectors depend on it.
+    """
+    html = '<div id="content"><h1 id="title">Hello</h1></div>'
+    expected = '<div id="content"><h1 id="mypage-title">Hello</h1></div>'
+    assert update_anchor_ids(html, "mypage") == expected
+
+
+def test_update_anchor_ids_section_outer_not_rewritten():
+    """
+    Regression: <section id='outer'> must remain unchanged.
+    """
+    html = '<section id="outer"><h3 id="sub">Text</h3></section>'
+    expected = '<section id="outer"><h3 id="pk-sub">Text</h3></section>'
+    assert update_anchor_ids(html, "pk") == expected
+
+
+def test_update_anchor_ids_attribute_order_preserved():
+    """
+    When rewriting an ID, attribute order and unrelated attributes must be preserved.
+    """
+    # id before class
+    html = '<h2 id="myid" class="cls" data-x="1">T</h2>'
+    expected = '<h2 id="pg-myid" class="cls" data-x="1">T</h2>'
+    assert update_anchor_ids(html, "pg") == expected
+
+    # class before id
+    html = '<h2 class="cls" id="myid" data-x="1">T</h2>'
+    expected = '<h2 class="cls" id="pg-myid" data-x="1">T</h2>'
+    assert update_anchor_ids(html, "pg") == expected
+
+    # id after data attribute
+    html = '<li data-role="item" id="item1" class="x">text</li>'
+    expected = '<li data-role="item" id="pg-item1" class="x">text</li>'
+    assert update_anchor_ids(html, "pg") == expected
+
+
+def test_update_anchor_ids_footnote_sup():
+    """
+    Footnote reference <sup> IDs should be prefixed.
+    """
+    html = '<sup id="fnref:1"><a href="#fn:1">1</a></sup>'
+    expected = '<sup id="page1-fnref:1"><a href="#fn:1">1</a></sup>'
+    assert update_anchor_ids(html, "page1") == expected
+
+
 def test_fix_image_src():
     """
     Test fixing image source.

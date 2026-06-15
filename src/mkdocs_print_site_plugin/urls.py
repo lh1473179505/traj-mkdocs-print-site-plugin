@@ -143,21 +143,22 @@ def update_anchor_ids(page_html, page_key):
 
     It does this only for the h1-h6 tags.
     """
-    # Regex demo / tests: https://regex101.com/r/mlAPNH/3
-    href_regex = re.compile(
-        r"<([^\s]+).*?id=\"([^\"]*?)\".*?>",
+    # Regex only matches heading-like tags (h1-h6, sup, li) with an id attribute.
+    # Uses [^>]* to stay within a single tag and avoid cross-tag matching.
+    change_tags = ["h1", "h2", "h3", "h4", "h5", "h6", "sup", "li"]
+    tag_pattern = "|".join(change_tags)
+    anchor_regex = re.compile(
+        rf"<({tag_pattern})(\s[^>]*)?\sid=\"([^\"]*?)\"([^>]*)?>",
         flags=re.IGNORECASE,
     )
-    matches = re.finditer(href_regex, page_html)
+    matches = re.finditer(anchor_regex, page_html)
 
-    change_tags = ["h1", "h2", "h3", "h4", "h5", "h6", "sup", "li"]
     for m in matches:
-        tag_text = m.group(1)
-        if tag_text not in change_tags:
-            continue
-        id_text = m.group(2)
+        id_text = m.group(3)
         match_text = m.group()
-        new_text = match_text.replace(id_text, page_key + "-" + id_text)
+        new_text = match_text.replace(
+            'id="%s"' % id_text, 'id="%s-%s"' % (page_key, id_text)
+        )
 
         page_html = page_html.replace(match_text, new_text)
 
