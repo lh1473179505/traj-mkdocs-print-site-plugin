@@ -2,6 +2,7 @@ import pytest
 
 from mkdocs_print_site_plugin.urls import (
     fix_href_links,
+    fix_internal_links,
     update_anchor_ids,
     fix_image_src,
     get_page_key,
@@ -175,3 +176,45 @@ def test_fix_image_src():
 
     result = '<img src="../../appendix/table.png">'
     assert fix_image_src(html, "this_page", True) == result
+
+
+def test_fix_internal_links_exception_prints_and_reraises(monkeypatch, capsys):
+    """
+    When a URL-fix helper raises a regular Exception (ValueError),
+    fix_internal_links should print the context message and re-raise
+    the original exception.
+    """
+
+    def boom(*args, **kwargs):
+        raise ValueError("bad url")
+
+    monkeypatch.setattr(
+        "mkdocs_print_site_plugin.urls.fix_href_links", boom
+    )
+
+    with pytest.raises(ValueError, match="bad url"):
+        fix_internal_links("<a href='x'>", "page/", True, "1")
+
+    captured = capsys.readouterr()
+    assert "Could not fix page 'page/'" in captured.out
+
+
+def test_fix_internal_links_keyboard_interrupt_not_caught(monkeypatch, capsys):
+    """
+    When a URL-fix helper raises KeyboardInterrupt (or SystemExit),
+    fix_internal_links must NOT swallow it or print the context message;
+    the signal must propagate directly.
+    """
+
+    def boom(*args, **kwargs):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(
+        "mkdocs_print_site_plugin.urls.fix_href_links", boom
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        fix_internal_links("<a href='x'>", "page/", True, "1")
+
+    captured = capsys.readouterr()
+    assert "Could not fix page" not in captured.out
