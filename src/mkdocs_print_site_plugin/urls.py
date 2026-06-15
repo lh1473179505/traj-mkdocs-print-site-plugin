@@ -269,7 +269,7 @@ def fix_internal_links(page_html, page_url, directory_urls, heading_number):
         page_html = update_anchor_ids(page_html, page_key)
         page_html = fix_tabbed_content(page_html, page_key)
         page_html = fix_image_src(page_html, page_url, directory_urls)
-    except:
+    except Exception:
         print(f"Could not fix page '{page_url}', please report an issue on github")
         raise
 

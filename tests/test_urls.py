@@ -2,6 +2,7 @@ import pytest
 
 from mkdocs_print_site_plugin.urls import (
     fix_href_links,
+    fix_internal_links,
     update_anchor_ids,
     fix_image_src,
     get_page_key,
@@ -175,3 +176,41 @@ def test_fix_image_src():
 
     result = '<img src="../../appendix/table.png">'
     assert fix_image_src(html, "this_page", True) == result
+
+
+def test_fix_internal_links_exception_prints_context(monkeypatch, capsys):
+    """
+    When a helper raises a regular Exception (e.g. ValueError),
+    fix_internal_links should print the context message and re-raise.
+    """
+    def bad_fix_href_links(*args, **kwargs):
+        raise ValueError("something broke")
+
+    monkeypatch.setattr(
+        "mkdocs_print_site_plugin.urls.fix_href_links", bad_fix_href_links
+    )
+
+    with pytest.raises(ValueError, match="something broke"):
+        fix_internal_links("<p>hello</p>", "page.html", True, 1)
+
+    captured = capsys.readouterr()
+    assert "Could not fix page 'page.html'" in captured.out
+
+
+def test_fix_internal_links_keyboard_interrupt_no_message(monkeypatch, capsys):
+    """
+    KeyboardInterrupt should propagate directly without printing
+    the plugin error message.
+    """
+    def interrupt_fix_href_links(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        "mkdocs_print_site_plugin.urls.fix_href_links", interrupt_fix_href_links
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        fix_internal_links("<p>hello</p>", "page.html", True, 1)
+
+    captured = capsys.readouterr()
+    assert "Could not fix page" not in captured.out
