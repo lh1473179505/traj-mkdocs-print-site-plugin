@@ -183,13 +183,15 @@ def fix_tabbed_content(page_html, page_key):
     <input checked="checked" id="{page_key}__tabbed_1_1" name="{page_key}__tabbed_1" type="radio">
     <label for="{page_key}__tabbed_1_1">C</label>
     """
-    regex = re.compile(r"(\<input.*?name=\")([^\"]*?)(\".*?\>)", re.I)
+    escaped_key = re.escape(page_key)
+
+    regex = re.compile(r"(\<input.*?name=\")(?!" + escaped_key + r"-)(__tabbed_[^\"]*?)(\".*?\>)", re.I)
     page_html = re.sub(regex, rf"\g<1>{page_key}-\g<2>\g<3>", page_html)
 
-    regex = re.compile(r"(\<input.*?id=\")([^\"]*?)(\".*?\>)", re.I)
+    regex = re.compile(r"(\<input.*?id=\")(?!" + escaped_key + r"-)(__tabbed_[^\"]*?)(\".*?\>)", re.I)
     page_html = re.sub(regex, rf"\g<1>{page_key}-\g<2>\g<3>", page_html)
 
-    regex = re.compile(r"(\<label.*?for=\")([^\"]*?)(\".*?\>)", re.I)
+    regex = re.compile(r"(\<label.*?for=\")(?!" + escaped_key + r"-)(__tabbed_[^\"]*?)(\".*?\>)", re.I)
     page_html = re.sub(regex, rf"\g<1>{page_key}-\g<2>\g<3>", page_html)
 
     return page_html

@@ -2,6 +2,7 @@ import pytest
 
 from mkdocs_print_site_plugin.urls import (
     fix_href_links,
+    fix_tabbed_content,
     update_anchor_ids,
     fix_image_src,
     get_page_key,
@@ -175,3 +176,49 @@ def test_fix_image_src():
 
     result = '<img src="../../appendix/table.png">'
     assert fix_image_src(html, "this_page", True) == result
+
+
+def test_fix_tabbed_content_first_transform():
+    """
+    Test that fix_tabbed_content correctly prefixes input name, id, and label for
+    on first invocation.
+    """
+    page_key = "page"
+    html = (
+        '<input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio">'
+        '<label for="__tabbed_1_1">C</label>'
+    )
+    result = fix_tabbed_content(html, page_key)
+
+    assert 'name="page-__tabbed_1"' in result
+    assert 'id="page-__tabbed_1_1"' in result
+    assert 'for="page-__tabbed_1_1"' in result
+
+
+def test_fix_tabbed_content_idempotent():
+    """
+    Test that calling fix_tabbed_content twice with the same page key
+    does not double-prefix attributes.
+    """
+    page_key = "page"
+    html = (
+        '<input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio">'
+        '<label for="__tabbed_1_1">C</label>'
+    )
+    first_pass = fix_tabbed_content(html, page_key)
+    second_pass = fix_tabbed_content(first_pass, page_key)
+
+    assert first_pass == second_pass
+    # Ensure no double prefix like page-page-
+    assert "page-page-" not in second_pass
+
+
+def test_fix_tabbed_content_unrelated_input_unchanged():
+    """
+    Test that unrelated input elements (non __tabbed_) are not modified.
+    """
+    page_key = "page"
+    html = '<input id="search-field" name="q" type="text"><label for="search-field">Search</label>'
+    result = fix_tabbed_content(html, page_key)
+
+    assert result == html
