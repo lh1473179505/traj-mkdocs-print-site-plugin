@@ -144,8 +144,9 @@ def update_anchor_ids(page_html, page_key):
     It does this only for the h1-h6 tags.
     """
     # Regex demo / tests: https://regex101.com/r/mlAPNH/3
+    # [^>]*? ensures matching stays within a single tag (does not cross > boundaries)
     href_regex = re.compile(
-        r"<([^\s]+).*?id=\"([^\"]*?)\".*?>",
+        r"<([^\s]+)[^>]*?id=\"([^\"]*?)\"[^>]*?>",
         flags=re.IGNORECASE,
     )
     matches = re.finditer(href_regex, page_html)
@@ -157,7 +158,9 @@ def update_anchor_ids(page_html, page_key):
             continue
         id_text = m.group(2)
         match_text = m.group()
-        new_text = match_text.replace(id_text, page_key + "-" + id_text)
+        new_text = match_text.replace(
+            'id="' + id_text + '"', 'id="' + page_key + "-" + id_text + '"'
+        )
 
         page_html = page_html.replace(match_text, new_text)
 

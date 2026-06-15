@@ -139,6 +139,91 @@ def test_update_anchor_ids(html_element):
     assert update_anchor_ids(html, "this_page") == result
 
 
+class TestUpdateAnchorIdsStructural:
+    """Ensure structural/layout element IDs are never rewritten."""
+
+    def test_div_id_content_unchanged(self):
+        html = '<div id="content"><h1 id="title">Hello</h1></div>'
+        result = update_anchor_ids(html, "page")
+        assert 'id="content"' in result
+        assert 'id="page-content"' not in result
+
+    def test_section_id_outer_unchanged(self):
+        html = '<section id="outer"><p>text</p></section>'
+        assert update_anchor_ids(html, "page") == html
+
+    def test_nav_id_unchanged(self):
+        html = '<nav id="sidebar">menu</nav>'
+        assert update_anchor_ids(html, "page") == html
+
+    def test_main_id_unchanged(self):
+        html = '<main id="main-content">body</main>'
+        assert update_anchor_ids(html, "page") == html
+
+    @pytest.mark.parametrize("tag", ["div", "section", "nav", "main", "aside", "footer", "header", "span", "p"])
+    def test_structural_tags_never_prefixed(self, tag):
+        html = f'<{tag} id="some-id">content</{tag}>'
+        assert update_anchor_ids(html, "mypage") == html
+
+
+class TestUpdateAnchorIdsCrossBoundary:
+    """Regression: regex must not cross > boundaries to steal IDs from other tags."""
+
+    def test_li_before_div_id(self):
+        """An <li> preceding a <div id=...> must not cause the div's ID to be prefixed."""
+        html = '<li class="nav-item"><div id="content">stuff</div></li>'
+        result = update_anchor_ids(html, "pg")
+        assert 'id="content"' in result
+        assert 'id="pg-content"' not in result
+
+    def test_h1_before_section_id(self):
+        """An <h1> preceding a <section id=...> must not cause the section's ID to be prefixed."""
+        html = '<h1 class="title">Title</h1><section id="outer">body</section>'
+        result = update_anchor_ids(html, "pg")
+        assert 'id="outer"' in result
+        assert 'id="pg-outer"' not in result
+
+    def test_h2_before_div_id_content(self):
+        html = '<h2 class="x">Sub</h2><div id="content">text</div>'
+        result = update_anchor_ids(html, "pg")
+        assert 'id="content"' in result
+
+
+class TestUpdateAnchorIdsAttributePreservation:
+    """Verify that attribute order and unrelated attributes are preserved on rewritten tags."""
+
+    def test_class_before_id_preserved(self):
+        html = '<h1 class="title" id="intro">Intro</h1>'
+        result = update_anchor_ids(html, "pg")
+        assert result == '<h1 class="title" id="pg-intro">Intro</h1>'
+
+    def test_multiple_attrs_preserved(self):
+        html = '<h2 data-level="2" class="anchor" id="setup" tabindex="-1">Setup</h2>'
+        result = update_anchor_ids(html, "page")
+        assert result == '<h2 data-level="2" class="anchor" id="page-setup" tabindex="-1">Setup</h2>'
+
+    def test_id_only_attr(self):
+        html = '<h3 id="faq">FAQ</h3>'
+        result = update_anchor_ids(html, "docs")
+        assert result == '<h3 id="docs-faq">FAQ</h3>'
+
+    def test_sup_with_class(self):
+        html = '<sup class="footnote-ref" id="fn1">1</sup>'
+        result = update_anchor_ids(html, "intro")
+        assert result == '<sup class="footnote-ref" id="intro-fn1">1</sup>'
+
+    def test_li_with_id_and_class(self):
+        html = '<li class="footnote" id="fn-note1">Note text</li>'
+        result = update_anchor_ids(html, "chapter")
+        assert result == '<li class="footnote" id="chapter-fn-note1">Note text</li>'
+
+    def test_class_attribute_not_corrupted(self):
+        """If class value equals id value, only the id attribute should be changed."""
+        html = '<h1 class="intro" id="intro">Intro</h1>'
+        result = update_anchor_ids(html, "pg")
+        assert result == '<h1 class="intro" id="pg-intro">Intro</h1>'
+
+
 def test_fix_image_src():
     """
     Test fixing image source.
